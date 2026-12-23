@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Character Creator</title><link rel="stylesheet" href="studio.css"></head>
+<body>
+<header><span class="logo"></span><h1>Character Creator</h1><button id="export" class="cta"></button></header>
+<main>
+<section id="stage"><canvas id="view"></canvas>
+<div id="badge"></div><div class="cam"><button id="expand" aria-label="Full screen"></button><button id="focus" aria-label="Frame character"></button></div>
+<small id="hint">Drag to turn · Pinch to zoom</small>
+<div id="status"></div></section>
+<section class="editor"><div class="row tools"><button id="gallery" aria-label="Saved characters"></button><input id="name" maxlength="44" placeholder="Name" autocomplete="off" aria-label="Character name"><button id="store" aria-label="Save character"></button><button id="undo" aria-label="Undo"></button><button id="dice" aria-label="Randomize"></button><button id="reset" aria-label="Reset"></button></div>
+<nav id="tabs"></nav><section id="panel"></section></section>
+</main>
+<dialog id="sheet"><div class="row"><h2 id="label"></h2><button id="close" aria-label="Close"></button></div><div id="inside"></div></dialog>
+<div id="notice"></div>
+<script src="app.js"></script>
+</body></html>

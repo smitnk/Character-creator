@@ -1,0 +1,36 @@
+name: Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - run: npm ci && python3 -m pip install numpy pillow
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/body-data
+            build/packs
+          key: body-v5-${{ hashFiles('tools/download.py') }}
+      - run: bash build.sh
+      - run: bash tests/run.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Character-Creator-1.0
+          path: build/Character-Creator-1.0.apk
