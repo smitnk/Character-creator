@@ -131,9 +131,12 @@ export async function save(model,s,ext){
    const bridge=window.Android
    if(!bridge.begin())throw Error('Finish the previous save first')
    for(let i=0;i<data.length;i+=24576){
+     if(i&&i%786432===0)await new Promise(r=>setTimeout(r,0))
      if(!bridge.append(btoa(String.fromCharCode(...data.subarray(i,i+24576)))))throw Error('Writing failed')
    }
-   if(!bridge.finish(name,data.length))throw Error('Size check failed')
+   window.savingFile=true
+   if(!bridge.finish(name,data.length)){window.savingFile=false;throw Error('Export failed file check')}
+   document.getElementById('export').disabled=true
  }else{
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click()
    setTimeout(()=>URL.revokeObjectURL(a.href),10000)

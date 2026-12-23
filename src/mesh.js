@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 export const V=(...p)=>new T.Vector3(...p), mix=(a,b,x)=>a+(b-a)*x, clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v))
 export function tint(c,k){return '#'+new T.Color(c).multiplyScalar(k).getHexString()}
 export class Model {
@@ -84,6 +85,25 @@ export class Model {
   strand(name,pts,r,c,b='Head',n=14){
     const g=new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p=>V(...p))),n,r,8,false)
     this.mesh(name,g,c,b)
+  }
+  // One draw per untextured colour. Leave fitted body and texture UVs intact.
+  batch(){
+    const groups=new Map()
+    for(const o of this.root.children){
+      if(!o.isMesh||o.material.map||!o.geometry.index||o.name==='Skin')continue
+      if(!groups.has(o.material))groups.set(o.material,[])
+      groups.get(o.material).push(o)
+    }
+    for(const [mat,items] of groups){
+      if(items.length<2)continue
+      for(const o of items)o.geometry.deleteAttribute('uv')
+      const geometry=mergeGeometries(items.map(o=>o.geometry))
+      if(!geometry)continue
+      const joined=new T.Mesh(geometry,mat)
+      joined.name=items[0].name
+      for(const o of items){this.root.remove(o);o.geometry.dispose()}
+      this.root.add(joined)
+    }
   }
   rig(){
     const root=this.root.clone(true)

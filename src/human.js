@@ -4,7 +4,7 @@ import * as T from 'three'
 import {unzipSync} from 'fflate'
 import {Model,clamp,mix,tint} from './mesh'
 import {hairstyle} from './hair'
-import {cut,details,legDetail} from './cuts'
+import {dress} from './patterns'
 // Port of Img-2-3d BodyMorph and the MakeHuman proxy/eye pass from body_creator.py.
 async function npz(file){
  const buf=new Uint8Array(await (await fetch(file)).arrayBuffer())
@@ -128,7 +128,7 @@ export function human(s,p,tex){
    m.joint(name,b.parent,[0,1,2].map(k=>ids.reduce((sum,j)=>sum+points[3*j+k],0)/ids.length))
  }
  keys.forEach(joint)
- const weight=p.weights.map(row=>row.map(([w,i])=>[w,m.ids[keys[i]]]))
+ const weight=p.skinWeights??=p.weights.map(row=>row.map(([w,i])=>[w,m.ids[keys[i]]]))
  const hidden=new Set()
  for(const n of outfit(s))for(const i of a['clothes.'+n+'.delete']||[])hidden.add(i)
  function surface(name,pos,faces,uv,uvf,color,texture,get,mask,alpha){
@@ -152,7 +152,27 @@ export function human(s,p,tex){
    if(name==='Skin'&&mesh&&s.mode==='Toon')mesh.material.roughness=1
  }
  const base=i=>weight[i]
- if(!s.suit)tailor(m,s,z,points,weight,hidden)
+ if(!s.suit){
+   const scale=m.bones[m.ids.neck01].rest.y/1.41
+   const proxy=bottom=>{
+     const key='clothes.'+(bottom?'toigo_wool_pants':'toigo_fisherman_sweater')+'.'
+     const current=convert(fit(v,a,key)),refs=a[key+'refs']
+     const rest=p[key]??=fit(z.verts,a,key)
+     const weights=[]
+     for(let j=0;j<refs.length;j+=3){
+       const row=[]
+       for(let b=j;b<j+3;b++)for(const [r,k] of weight[refs[b]])row.push([r*a[key+'w'][b],k])
+       weights.push(row)
+     }
+     return {current,rest,weights}
+   }
+   dress(m,s,{scale,proxy})
+   for(const i of p.skinIndices??=new Set(z.f_body)){
+     const ax=Math.abs(z.verts[i*3]),y=z.verts[i*3+1]
+     if(s.top>=0&&!s.extraTop&&ax<1.69&&y>=(s.topKind==='T-shirts'&&s.top===13?2.37:1.04)&&y<5.3)hidden.add(i)
+     if(s.pants>=0&&!s.extraPants&&ax<2.6&&y<1.03&&y>-.87)hidden.add(i)
+   }
+ }
  surface('Skin',points,z.f_body,z.uvs,z.uvf_body,s.skinMap?'#ffffff':s.skin,tex[s.skinMap],base,hidden)
  for(const part of ['upper-teeth','lower-teeth','tongue'])surface(part,points,z['f_helper-'+part],null,null,part==='tongue'?'#af5967':'#f8efd9',null,base)
  const ev=convert(fit(v,z,'eye_'))
@@ -189,97 +209,4 @@ export function human(s,p,tex){
    hairstyle(m,s,[0,eye.y+.045*h,eye.z-.57*h],[h*.79,h,h*.93],'head')
  }
  return m
-}
-// Classify the rest mesh so sleeve and waist boundaries stay attached through morphs.
-function tailor(m,s,z,p,weights,hidden){
- const {i,k,hem,leg,sleeve,shirt,upper,lower,width}=cut(s)
- const wearTop=i>=0&&!s.extraTop,wearPants=k>=0&&!s.extraPants
- if(!wearTop&&!wearPants)return
- const g=new T.BufferGeometry(),tri=[],f=z.f_body,groups=new Map(),rest=z.verts
- for(let j=0;j<f.length;j+=4)tri.push(f[j],f[j+1],f[j+2],f[j],f[j+2],f[j+3])
- g.setAttribute('position',new T.BufferAttribute(p,3));g.setIndex(tri);g.computeVertexNormals()
- const normal=g.attributes.normal.array
- const fit=p.slice()
- const size=m.bones[m.ids.neck01].rest.y/1.4
- for(let q=0;q<p.length;q+=3){
-   let t=clamp((.9-rest[q+1])/8.25)
-   const delta=size*(rest[q+1]<.78?.005+.021*width(k,t):(.013+(i===14&&!shirt?.019:.004)))
-   for(let b=0;b<3;b++)fit[q+b]+=normal[q+b]*delta
- }
- for(let j=0;j<f.length;j+=4){
-   let x=0,y=0
-   for(let l=0;l<4;l++){x+=rest[f[j+l]*3]*.25;y+=rest[f[j+l]*3+1]*.25}
-   const ax=Math.abs(x),arm=ax>1.91&&y>=.7, t=arm?((ax-1.89)*.53+(5.16-y)*.47)/2.83:(5.68-y)/4.96,tl=(1.09-y)/8.34
-   let color,part
-   if(wearTop&&(y<=5.68||ax>.62&&y<5.95)&&t<=(arm?sleeve:hem)&&(!arm||y>1.83)){
-     if(y>5.22&&ax<.47&&i===1&&!shirt&&y>5.1+ax)continue
-     color=upper(t,arm,x/1.64);part=s.topKind
-   }else if(wearPants&&tl>=0&&tl<=leg&&ax<2.75){color=lower(tl,(ax-1-tl*1.23)/(.86-.5*tl));part='Pants'}
-   if(!part)continue
-   const key=part+color
-   if(!groups.has(key))groups.set(key,{part,color,idx:[]})
-   const ids=groups.get(key).idx
-   ids.push(f[j],f[j+1],f[j+2],f[j],f[j+2],f[j+3])
- }
- // Close the outer silhouette of each hem against its base, and gently
- // relax the cut edge to avoid stair steps along the curved arms.
- const open=new Map()
- for(const group of groups.values()){
-   const a=group.idx
-   for(let j=0;j<a.length;j++){
-     const x=a[j],y=a[j%3===2?j-2:j+1],key=Math.min(x,y)*20000+Math.max(x,y)
-     if(open.has(key))open.delete(key);else open.set(key,[x,y,group])
-   }
- }
- for(let pass=0;pass<3;pass++){
-   const prev=fit.slice()
-   for(const [x,y] of open.values())for(let j=0;j<3;j++){
-     const d=(prev[x*3+j]-prev[y*3+j])*.23
-     fit[x*3+j]-=d;fit[y*3+j]+=d
-   }
- }
- for(const {idx,part,color} of groups.values()){
-   const ids=[],seen=new Map(),pos=[],skin=[],norm=[]
-   for(const i of idx){
-     if(!seen.has(i)){
-       seen.set(i,skin.length);skin.push(weights[i])
-       pos.push(fit[3*i],fit[3*i+1],fit[3*i+2]);norm.push(normal[3*i],normal[3*i+1],normal[3*i+2])
-     }
-     ids.push(seen.get(i))
-   }
-   for(const [a,b,group] of open.values())if(group.idx===idx&&a!==b){
-     const next=skin.length
-     for(const pt of [a,b]){
-       skin.push(weights[pt])
-       for(let j=0;j<3;j++){
-         pos.push(p[pt*3+j]-.0005*normal[pt*3+j]);norm.push(normal[pt*3+j])
-       }
-     }
-     ids.push(seen.get(b),seen.get(a),next,next,next+1,seen.get(b))
-   }
-   const mesh=m.indexed(part,pos,ids,color,i=>skin[i])
-   mesh.geometry.setAttribute('normal',new T.Float32BufferAttribute(norm,3))
- }
- // Locate front decorations on the deformed garment surface.
- const at=(x,t,e)=>{
-   let best=Infinity,q=0
-   for(let j=0;j<p.length;j+=3){
-     if(rest[j+2]<.31)continue
-     const score=(rest[j]-x*1.49)**2+(rest[j+1]-(5.68-t*4.96))**2
-     if(score<best){q=j;best=score}
-   }
-   let sum=0,out=[0,0,0]
-   for(let j=0;j<p.length;j+=3){
-     if(rest[j+2]<.32)continue
-     const e2=(rest[j]-x*1.49)**2+(rest[j+1]-(5.68-t*4.96))**2
-     if(e2>best+.28)continue
-     const w=1/(.035+e2)**2
-     sum+=w
-     for(let l=0;l<3;l++)out[l]+=w*fit[j+l]
-   }
-   return [out[0]/sum,out[1]/sum,out[2]/sum+size*(.011+e*.18)]
- }
- if(wearTop)details(m,s,at,.16*size,.49*size,'spine02')
- if(wearPants)for(const sign of [-1,1])legDetail(m,s,t=>at(sign*(1+t*1.23)/1.49,(5.68-.99+t*8.32)/4.96,.025),.072*size,'upperleg01.'+(sign>0?'L':'R'))
- g.dispose()
 }

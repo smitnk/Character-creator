@@ -1,5 +1,6 @@
 import {toys,humans,preset,shirts,tees,pants,men,women} from './catalog'
 import {reference,match} from './reference'
+import {loadPatterns} from './patterns'
 import {toy} from './toy'
 import {loadPack,maps,human} from './human'
 import {viewport} from './view'
@@ -17,7 +18,7 @@ function open(label,html){$('label').textContent=label;$('inside').innerHTML=htm
 function dismiss(){if(sheet.open){sheet.close();return true}if(document.body.classList.contains('full')){$('expand').click();return true}return false}
 window.dismiss=dismiss
 function record(){history.push(copy(s));if(history.length>50)history.shift()}
-async function rebuild(){
+async function rebuild(drag=false){
  const rev=++revision
  $('export').disabled=true
  $('undo').disabled=!history.length
@@ -25,6 +26,7 @@ async function rebuild(){
  localStorage.setItem('draft',JSON.stringify(s))
  try{
    let model
+   await loadPatterns();if(rev!==revision)return
    if(s.toy<0){
      if(!pack){
        $('status').textContent='Opening MakeHuman assets…'
@@ -32,9 +34,9 @@ async function rebuild(){
        render()
      }
      const tex=await maps(s,pack);if(rev!==revision)return
-     model=human(s,pack,tex)
+     model=human(drag?{...s,detail:0}:s,pack,tex)
    }else model=toy(s)
-   view.set(model);ready=rev;$('status').textContent='';$('export').disabled=false
+   view.set(model);ready=rev;$('status').textContent=window.savingFile?'Verifying file…':'';$('export').disabled=!!window.savingFile||drag
  }catch(e){console.error(e);$('status').textContent='Preview failed · Try reset';loading=null}
 }
 function refresh(reset=false){
@@ -59,8 +61,8 @@ function slider(name,obj,key,min,max,box=panel,paired){
  const out=el('output',row,(obj[key]||0).toFixed(2))
  const bar=el('input',lab);bar.type='range';bar.min=min;bar.max=max;bar.step=.01;bar.value=obj[key]||0
  let changed=false,id=0
- bar.oninput=()=>{if(!changed)record();changed=true;obj[key]=+bar.value;out.value=obj[key].toFixed(2);if(paired)obj[paired]=obj[key];cancelAnimationFrame(id);id=requestAnimationFrame(rebuild)}
- bar.onchange=()=>changed=false
+ bar.oninput=()=>{if(!changed)record();changed=true;obj[key]=+bar.value;out.value=obj[key].toFixed(2);if(paired)obj[paired]=obj[key];$('export').disabled=true;clearTimeout(id);id=setTimeout(()=>rebuild(true),55)}
+ bar.onchange=()=>{changed=false;clearTimeout(id);rebuild()}
 }
 function colors(keys){
  const row=el('div',panel,null,'colors')
@@ -221,18 +223,19 @@ $('gallery').onclick=()=>{
  })
 }
 $('export').onclick=()=>{
- if(ready!==revision||busy)return
- open('Export character','<p>Choose a format, then pick a folder on your device.</p>')
+ if(ready!==revision||busy||window.savingFile)return
+ open('Export character','<p>On Android 10 and newer, verified files appear in Downloads / Character Creator.</p>')
  for(const [ext,note] of [['glb','Rig, materials & textures'],['fbx','Mesh & flat colours'],['blend','Editable mesh · Blender 4.3+']]){
    const b=btn($('inside'),ext.toUpperCase(),async()=>{
      sheet.close();busy=true;$('status').textContent='Preparing '+ext.toUpperCase()+'…'
      document.querySelector('main').inert=true
      try{await new Promise(r=>setTimeout(r,32));await save(view.model,s,ext)}catch(e){console.error(e);toast(e.message)}
-     finally{busy=false;$('status').textContent='';document.querySelector('main').inert=false}
+     finally{busy=false;$('status').textContent=window.savingFile?'Verifying file…':'';document.querySelector('main').inert=false}
    })
    el('span',b,note)
  }
 }
+window.finishedSave=()=>{window.savingFile=false;$('status').textContent='';$('export').disabled=ready!==revision}
 try{view=viewport($('view'));refresh(true)}catch(e){$('status').textContent='WebGL 2 unavailable. Update Android WebView.';console.error(e)}
 if(typeof PREVIEW_TOOLS!=='undefined'&&PREVIEW_TOOLS){
  window.testStudio={view,preset,toys,humans,change:async data=>{s=data;await refresh(true);if(ready!==revision)throw Error('preview failed')},get state(){return s}}

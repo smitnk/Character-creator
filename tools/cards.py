@@ -4,6 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 tmp=Path('build/cards')
 tmp.mkdir(parents=True,exist_ok=True)
+(tmp/'sculpt.pack').write_bytes(Path('app/src/main/assets/sculpt.pack').read_bytes())
 for n in ['index.html','studio.css']:(tmp/n).write_bytes(Path('src',n).read_bytes())
 subprocess.run(['node_modules/.bin/esbuild','src/main.js','--bundle','--minify','--define:PREVIEW_TOOLS=true','--outfile=build/cards/app.js'],check=True)
 srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=str(tmp)))
@@ -11,7 +12,9 @@ threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as w:
  b=w.chromium.launch(executable_path=os.environ.get('CHROME'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  p=b.new_page(viewport={'width':240,'height':450},device_scale_factor=1)
+ p.add_init_script('window.renderCards=true')
  p.goto('http://127.0.0.1:%d/'%srv.server_port)
+ p.wait_for_function("!document.getElementById('export').disabled")
  p.evaluate("""()=>{document.getElementById('stage').style.cssText='width:168px;height:168px;flex:0 0 168px;';}""")
  output=io.BytesIO()
  with zipfile.ZipFile(output,'w') as z:

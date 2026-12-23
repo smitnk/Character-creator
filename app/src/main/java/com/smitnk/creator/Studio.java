@@ -1,6 +1,10 @@
 package com.smitnk.creator;
 
 import android.app.*;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
 import android.os.*;
 import android.content.*;
 import android.util.Base64;
@@ -14,7 +18,7 @@ public class Studio extends Activity {
     private static final String ROOT="https://studio.invalid/";
     private WebView web;
     private ValueCallback<android.net.Uri[]> upload;
-    private final File draft(){return new File(getCacheDir(),"draft.bin");}
+    private final File draft(){return new File(getFilesDir(),"pending-export.bin");}
     private OutputStream writing;
     private volatile boolean picking;
     @Override public void onCreate(Bundle state){
@@ -78,9 +82,11 @@ public class Studio extends Activity {
         @JavascriptInterface public synchronized boolean finish(String name,int size){
             if(writing==null)return false;
             try{writing.close();writing=null;}catch(IOException e){return false;}
-            if(size<1||draft().length()!=size)return false;
+            try{ExportIO.inspect(draft(),name,size);}catch(IOException e){return false;}
             picking=true;
-            runOnUiThread(()->{
+            if(Build.VERSION.SDK_INT>=29){
+                new Thread(()->downloads(name),"verified-download").start();
+            }else runOnUiThread(()->{
                 Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,name);
                 try{startActivityForResult(intent,71);}catch(ActivityNotFoundException e){done("No document picker available");}
@@ -88,9 +94,43 @@ public class Studio extends Activity {
             return true;
         }
     }
+    private void downloads(String name){
+        if(Build.VERSION.SDK_INT<29)return;
+        Uri uri=null;
+        ContentResolver resolver=getContentResolver();
+        try{
+            ContentValues row=new ContentValues();
+            row.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
+            row.put(MediaStore.MediaColumns.MIME_TYPE,name.endsWith(".glb")?"model/gltf-binary":"application/octet-stream");
+            row.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Character Creator");
+            row.put(MediaStore.MediaColumns.IS_PENDING,1);
+            uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,row);
+            if(uri==null)throw new IOException("No destination");
+            transfer(uri);
+            try(Cursor c=resolver.query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+                if(c!=null&&c.moveToFirst())name=c.getString(0);
+            }
+            row.clear();row.put(MediaStore.MediaColumns.IS_PENDING,0);
+            if(resolver.update(uri,row,null,null)!=1)throw new IOException("Could not publish file");
+        }catch(Exception ex){
+            if(uri!=null)try{resolver.delete(uri,null,null);}catch(Exception ignored){}
+            done("Save failed. Free some storage and export again.");
+            return;
+        }
+        draft().delete();
+        done("Verified in Downloads / Character Creator / "+name);
+    }
+    private void transfer(Uri uri)throws IOException{
+        ContentResolver resolver=getContentResolver();
+        ExportIO.copy(draft(),resolver.openOutputStream(uri,"w"));
+        ExportIO.verify(draft(),resolver.openInputStream(uri));
+    }
     private void done(String msg){
         picking=false;
-        runOnUiThread(()->Toast.makeText(this,msg,Toast.LENGTH_LONG).show());
+        runOnUiThread(()->{
+            Toast.makeText(getApplicationContext(),msg,Toast.LENGTH_LONG).show();
+            if(!isDestroyed())web.evaluateJavascript("window.finishedSave?.()",null);
+        });
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -100,14 +140,11 @@ public class Studio extends Activity {
             upload=null;return;
         }
         if(code!=71)return;
-        if(result!=RESULT_OK||data==null||data.getData()==null){picking=false;return;}
+        if(result!=RESULT_OK||data==null||data.getData()==null){done("Save cancelled");return;}
         new Thread(()->{
-            try(InputStream in=new FileInputStream(draft());OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
-                byte[] buf=new byte[65536];int n; long total=0;
-                while((n=in.read(buf))!=-1){out.write(buf,0,n);total+=n;}
-                out.flush();if(total==0||total!=draft().length())throw new IOException();
-            }catch(Exception e){done("Save failed. Check free space and folder permissions.");return;}
-            draft().delete();done("Character saved");
+            try{transfer(data.getData());}
+            catch(Exception e){done("Could not verify save. Choose local storage and retry.");return;}
+            draft().delete();done("Character verified and saved");
         }).start();
     }
     @Override public void onBackPressed(){web.evaluateJavascript("window.dismiss?.() || false",v->{if(!"true".equals(v))finish();});}

@@ -4,7 +4,18 @@ export function hairstyle(m,s,center,[w,h,d],bone='Head'){
  const [x,y,z]=center, c=s.hairColor, light=tint(c,1.24), dark=tint(c,.75)
  const point=([a,b,t])=>[x+a*w,y+b*h,z+t*d]
  const ball=(p,r,angle=0,color=c)=>m.oval('Hair',point(p),[w*r[0],h*r[1],d*r[2]],color,bone,angle)
- const lock=(rows,col=c)=>m.loft('Locks',rows.map(([a,b,t,u,v])=>[...point([a,b,t]),w*u,d*v]),col,bone,18)
+ const lock=(rows,col=c)=>{
+   const curve=[]
+   for(let j=0;j<rows.length-1;j++)for(let n=0;n<4;n++){
+     const r=n/4
+     curve.push(rows[j].map((b,k)=>{
+       const a=rows[Math.max(j-1,0)][k],c=rows[j+1][k],d=rows[Math.min(j+2,rows.length-1)][k]
+       return b+.5*r*(c-a+r*(2*a-5*b+4*c-d+r*(3*(b-c)+d-a)))
+     }))
+   }
+   curve.push(rows[rows.length-1])
+   m.loft('Locks',curve.map(([a,b,t,u,v])=>[...point([a,b,t]),w*Math.max(.005,u),d*Math.max(.005,v)]),col,bone,14)
+ }
  const back=[10,15,18,19].includes(i),short=[0,1,4,7].includes(i)
  const rows=Array.from({length:17},(_,j)=>[0,0,0,0,0])
  m.loft('Hair cap',rows,c,bone,48,false,(_,ph,j)=>{
@@ -55,7 +66,9 @@ export function hairstyle(m,s,center,[w,h,d],bone='Head'){
    if(i===14){
      ball([a*.89,.79,-.28],[.48,.49,.47],0,dark)
      ball([a*.92,.85,-.24],[.46,.43,.48])
-     ball([a*.76,.62,.06],[.19,.13,.16],a*.5,s.trim)
+     ball([a*.83,.68,.28],[.15,.071,.093],-a*.7,s.trim)
+     ball([a*.924,.595,.28],[.067,.125,.086],a*.38,s.trim)
+     ball([a*.868,.65,.35],[.062,.06,.059],0,tint(s.trim,.78))
    }
    if(i===13){
      ball([a*.95,.35,-.32],[.25,.27,.29],0,s.trim)

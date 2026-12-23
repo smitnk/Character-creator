@@ -31,5 +31,5 @@ jobs:
       - run: bash tests/run.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Character-Creator-1.0
-          path: build/Character-Creator-1.0.apk
+          name: Character-Creator-1.1
+          path: build/Character-Creator-1.1.apk
