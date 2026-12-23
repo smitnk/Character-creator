@@ -1,0 +1,8 @@
+build/
+node_modules/
+app/src/main/assets/
+preview/
+*.jks
+__pycache__/
+*.apk
+*.idsig
